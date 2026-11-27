@@ -9570,8 +9570,25 @@ const App = (function() {
             if (myPeer === p) startPeerEngine();
           }, 1000);
         } else if (type === 'peer-unavailable') {
-          setPillStatus('● CLOUD ONLINE (PEER OFFLINE)', 'badge-real');
-          showToast('Target peer is not online right now. Ask them to open the room link.', 'warning');
+          if (!isHosting && !RP.noRetry && !(activeDataConn && activeDataConn.open)) {
+            RP.dialTries = (RP.dialTries || 0) + 1;
+            if (RP.dialTries <= 45) {
+              setPillStatus(`● WAITING FOR HOST... (retry ${RP.dialTries})`, 'badge-real');
+              if (RP.dialTries === 1) showToast('Host is not online yet. Waiting and retrying automatically...', 'info');
+              clearTimeout(RP.dialTimer);
+              RP.dialTimer = setTimeout(() => {
+                if (!isHosting && myPeer === p && !p.destroyed && !(activeDataConn && activeDataConn.open)) {
+                  if (targetHostId) connectToRemotePeer(targetHostId); else connectToHost();
+                }
+              }, 4000);
+            } else {
+              setPillStatus('● CLOUD ONLINE (HOST NOT FOUND)', 'badge-real');
+              showToast('Host not found. Ask the customer to open the app, click share screen, and confirm the room code.', 'warning');
+            }
+          } else {
+            setPillStatus('● CLOUD ONLINE (PEER OFFLINE)', 'badge-real');
+            showToast('Target peer is not online right now. Ask them to open the room link.', 'warning');
+          }
         } else if (['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected'].includes(type)) {
           retryPeer(type);
         } else if (type === 'ssl-unavailable' || type === 'invalid-id') {
@@ -11017,7 +11034,7 @@ const App = (function() {
       try { conn.send({ type: 'quality_state', mode: RP.mode, active: rpActivePreset() }); } catch (e) {}
       rpAddMsg('sys', '', 'Technician ' + shortPeer(conn.peer) + ' joined the session.');
     } else {
-      RP.retries = 0;
+      RP.retries = 0; RP.dialTries = 0;
       rpAddMsg('sys', '', 'Connected to host. Link is encrypted (WebRTC DTLS-SRTP).');
     }
   }
