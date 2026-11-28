@@ -14,7 +14,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="icon" type="image/x-icon" href="assets/shivtrix.ico">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=46">
+  <link rel="stylesheet" href="style.css?v=47">
 </head>
 <body data-theme="oled-pro">
 
@@ -1952,9 +1952,22 @@ An **all-in-one** operating dashboard.
                   <input type="number" id="custom-peer-port" class="form-input" value="443" style="font-size: 11px; font-family: var(--font-mono);">
                 </div>
               </div>
-              <div style="display: flex; gap: 6px; margin-top: 6px;">
+<div style="display: flex; gap: 6px; margin-top: 6px;">
                 <button class="btn-primary" style="font-size: 11px; padding: 4px 10px;" onclick="App.savePeerServerSettings()">Save & Reconnect</button>
                 <button class="btn-secondary" style="font-size: 11px; padding: 4px 8px;" onclick="App.resetDefaultPeerServer()">Reset Default</button>
+              </div>
+              <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-subtle);">
+                <label style="font-size: 10px; color: var(--text-muted);">TURN RELAY (fixes "dialing but not connecting"). Several URLs separated by commas:</label>
+                <input type="text" id="custom-turn-url" class="form-input" placeholder="turn:your-server.com:3478, turns:your-server.com:443" style="font-size: 11px; font-family: var(--font-mono);">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px;">
+                  <input type="text" id="custom-turn-user" class="form-input" placeholder="TURN username" style="font-size: 11px;" autocomplete="off">
+                  <input type="password" id="custom-turn-pass" class="form-input" placeholder="TURN password" style="font-size: 11px;" autocomplete="new-password">
+                </div>
+                <div style="display: flex; gap: 6px; margin-top: 6px;">
+                  <button class="btn-primary" style="font-size: 11px; padding: 4px 10px;" onclick="App.saveTurnSettings()">Save TURN</button>
+                  <button class="btn-secondary" style="font-size: 11px; padding: 4px 10px;" onclick="App.rpTestNetwork()">Test network</button>
+                </div>
+                <pre id="rp-net-result" style="margin: 8px 0 0; font-size: 11px; white-space: pre-wrap; color: var(--text-secondary);"></pre>
               </div>
             </div>
           </div>
@@ -2816,7 +2829,7 @@ An **all-in-one** operating dashboard.
 <div id="toast-container"></div>
 
 
-<script src="script.js?v=46"></script>
+<script src="script.js?v=47"></script>
 <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {

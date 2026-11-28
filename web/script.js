@@ -4840,13 +4840,16 @@ const App = (function() {
       { urls: 'stun:global.stun.twilio.com:3478' }
     ];
     if (peerSrv.turn && peerSrv.turn.url) {
-      l.push({ urls: peerSrv.turn.url, username: peerSrv.turn.user || '', credential: peerSrv.turn.pass || '' });
+      const urls = String(peerSrv.turn.url).split(',').map((s) => s.trim()).filter(Boolean);
+      l.push({ urls, username: peerSrv.turn.user || '', credential: peerSrv.turn.pass || '' });
     } else {
       l.push({
         urls: [
           'turn:openrelay.metered.ca:80',
           'turn:openrelay.metered.ca:443',
-          'turn:openrelay.metered.ca:443?transport=tcp'
+          'turn:openrelay.metered.ca:443?transport=tcp',
+          'turn:openrelay.metered.ca:80?transport=tcp',
+          'turns:openrelay.metered.ca:443?transport=tcp'
         ],
         username: 'openrelayproject',
         credential: 'openrelayproject'
@@ -4854,6 +4857,11 @@ const App = (function() {
     }
     return l;
   };
+
+  try {
+    const savedTurn = JSON.parse(localStorage.getItem('stx_turn') || 'null');
+    if (savedTurn && savedTurn.url) peerSrv.turn = savedTurn;
+  } catch (e) {}
 
   function setPillStatus(text, badgeClass) {
     const pill = document.getElementById('signaling-status-pill');
@@ -5060,6 +5068,7 @@ const App = (function() {
 
     remotePeerConnections[remoteId] = conn;
     activeDataConn = conn;
+    rpWatchConn(conn, remoteId);
 
     conn.on('open', () => {
       logRemoteAudit(`[P2P Data Channel] Connected to peer: ${remoteId}`);
@@ -6033,6 +6042,10 @@ const App = (function() {
   function rpBoot() {
     if (RP.booted) return;
     RP.booted = true;
+    try {
+      const t = peerSrv.turn;
+      if (t) { const a = byId('custom-turn-url'), b = byId('custom-turn-user'), c = byId('custom-turn-pass'); if (a) a.value = t.url || ''; if (b) b.value = t.user || ''; if (c) c.value = t.pass || ''; }
+    } catch (e) {}
     const nm = byId('rp-name-input');
     if (nm) nm.value = RP.name;
     setInterval(rpTick, 1000);
@@ -6453,6 +6466,8 @@ const App = (function() {
       rpAddMsg('sys', '', 'Technician ' + shortPeer(conn.peer) + ' joined the session.');
     } else {
       RP.retries = 0; RP.dialTries = 0;
+      clearTimeout(RP.dialTimer);
+      setPillStatus('● CONNECTED TO HOST (P2P)', 'badge-real');
       rpAddMsg('sys', '', 'Connected to host. Link is encrypted (WebRTC DTLS-SRTP).');
     }
   }
@@ -6539,6 +6554,78 @@ const App = (function() {
       logRemoteAudit(`[Client Connect] ${data.sender} joined room ${currentRoomId}`);
       showToast(`Technician ${shortPeer(data.sender)} joined session!`, 'success');
     }
+  }
+
+
+  // ---------- Connection diagnostics (why a P2P link fails) ----------
+  function rpWatchConn(conn, remoteId) {
+    const seen = { host: 0, srflx: 0, relay: 0, prflx: 0 };
+    let attached = false, poll = 0;
+    const attach = () => {
+      const pc = conn.peerConnection;
+      if (!pc || attached) return !!pc;
+      attached = true;
+      pc.addEventListener('icecandidate', (e) => {
+        const m = e.candidate && / typ (\w+)/.exec(e.candidate.candidate);
+        if (m && seen[m[1]] !== undefined) seen[m[1]]++;
+      });
+      pc.addEventListener('iceconnectionstatechange', () => {
+        logRemoteAudit(`[ICE] ${shortPeer(remoteId)} state: ${pc.iceConnectionState}`);
+      });
+      return true;
+    };
+    const t = setInterval(() => { if (attach() || ++poll > 40) clearInterval(t); }, 250);
+    setTimeout(() => {
+      clearInterval(t);
+      if (conn.open || conn._rpDone) return;
+      const pc = conn.peerConnection;
+      const st = pc ? pc.iceConnectionState : 'none';
+      logRemoteAudit(`[Connect Failed] ${shortPeer(remoteId)} ICE=${st} candidates: host ${seen.host}, stun ${seen.srflx}, relay ${seen.relay}`);
+      let why;
+      if (!pc) why = 'The other side never answered. Ask them to refresh the page and try again.';
+      else if (!seen.relay) why = 'No TURN relay is reachable from this network. Open Relay Settings, add your own TURN server, then press Test network.';
+      else why = 'Both sides could not find a working network path even through the relay. Check the TURN username and password, or try another network.';
+      setPillStatus('○ CONNECTION BLOCKED - OPEN RELAY SETTINGS', 'badge-sim');
+      showToast(why, 'error');
+      try { conn.close(); } catch (e) {}
+    }, 25000);
+    conn.on('open', () => { conn._rpDone = true; });
+  }
+
+  function saveTurnSettings() {
+    AudioEngine.playUiSfx('click');
+    const u = (byId('custom-turn-url') || {}).value || '';
+    const user = (byId('custom-turn-user') || {}).value || '';
+    const pass = (byId('custom-turn-pass') || {}).value || '';
+    const urls = u.split(',').map((s) => s.trim()).filter(Boolean);
+    if (urls.some((x) => !/^(turns?|stuns?):/i.test(x))) { showToast('TURN address must start with turn: or turns:', 'warning'); return; }
+    try {
+      if (urls.length) { peerSrv.turn = { url: urls.join(','), user: user.trim(), pass }; localStorage.setItem('stx_turn', JSON.stringify(peerSrv.turn)); }
+      else { delete peerSrv.turn; localStorage.removeItem('stx_turn'); }
+    } catch (e) {}
+    peerTries = 0;
+    startPeerEngine();
+    showToast(urls.length ? 'TURN server saved. Reconnecting...' : 'TURN cleared. Using default public relays.', 'success');
+  }
+
+  async function rpTestNetwork() {
+    const out = byId('rp-net-result');
+    if (!out) return;
+    out.textContent = 'Testing for 8 seconds...';
+    const types = { host: 0, srflx: 0, relay: 0 };
+    let pc;
+    try {
+      pc = new RTCPeerConnection({ iceServers: ICE() });
+      pc.createDataChannel('t');
+      pc.onicecandidate = (e) => { const m = e.candidate && / typ (\w+)/.exec(e.candidate.candidate); if (m && types[m[1]] !== undefined) types[m[1]]++; };
+      await pc.setLocalDescription(await pc.createOffer());
+      await new Promise((r) => setTimeout(r, 8000));
+    } catch (e) { out.textContent = 'Test failed: ' + e.message; return; } finally { try { pc && pc.close(); } catch (e) {} }
+    const lines = [`Local: ${types.host}   STUN (public IP): ${types.srflx}   TURN relay: ${types.relay}`];
+    if (types.relay) lines.push('PASS: a TURN relay works. Connections should succeed even behind strict NAT.');
+    else if (types.srflx) lines.push('PARTIAL: direct connections can work, but no TURN relay is reachable. Add your own TURN server above if either side is on mobile data or an office network.');
+    else lines.push('FAIL: no STUN or TURN reachable. This network blocks WebRTC (UDP). Try another network or add a TURN server on port 443.');
+    out.textContent = lines.join('\n');
   }
 
   function toggleSignalingSettings() {
@@ -7831,6 +7918,7 @@ Total Packets: ${ptCpingData.sent} | Received: ${ptCpingData.recv} | Lost: ${ptC
     copyRoomCode,
     joinRoom,
     toggleRemoteFullscreen,
+    saveTurnSettings, rpTestNetwork,
     rpSetQuality, rpToggleHud, rpScreenshot, rpToggleRecord, rpSetName, rpSendChat, rpSendClipboard,
     rpPickFile, rpFilesChosen, rpAcceptFile, rpDeclineFile, rpInviteWhatsApp, rpInviteEmail, rpCopyInvite, rpSendCombo,
     generateRoomId,

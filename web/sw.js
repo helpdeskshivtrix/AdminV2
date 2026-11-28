@@ -1,6 +1,6 @@
 // Network-first for the app shell so updates always load; cache is only an offline fallback.
-const CACHE_NAME = 'shivtrix-core-v46';
-const ASSETS = ['./', './index.html', './style.css?v=46', './script.js?v=46', './manifest.json', './assets/logo-96.png', './assets/icon-192.png', './assets/icon-512.png', './assets/favicon-32.png'];
+const CACHE_NAME = 'shivtrix-core-v47';
+const ASSETS = ['./', './index.html', './style.css?v=47', './script.js?v=47', './manifest.json', './assets/logo-96.png', './assets/icon-192.png', './assets/icon-512.png', './assets/favicon-32.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
